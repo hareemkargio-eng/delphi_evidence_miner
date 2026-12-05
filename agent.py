@@ -288,16 +288,20 @@ def select_markets(markets, min_odds=MIN_ODDS, max_odds=MAX_ODDS, min_pot=0):
     return selected
 
 
-def candidate_submissions(pack, limit):
-    """Build one dated, quote-bearing submission per evidence item."""
+def candidate_submissions(pack, limit, stance=None):
+    """Build dated submissions for one stance only."""
+    if limit <= 0 or stance == "unknown":
+        return []
+
     items = sorted(
         pack.get("evidence_items") or [],
         key=lambda item: STANCE_ORDER.get(item.get("stance"), 3),
     )
     candidates = []
-    if limit <= 0:
-        return candidates
     for item in items:
+        item_stance = item.get("stance")
+        if item_stance not in STANCE_ORDER:
+            continue
         source = item.get("source") or {}
         url = str(source.get("url") or "").strip()
         if not url:
@@ -306,9 +310,16 @@ def candidate_submissions(pack, limit):
         if not note_has_date(note):
             continue
         candidates.append({"note": note, "links": [url], "item": item})
-        if len(candidates) >= limit:
-            break
-    return candidates
+
+    if stance is None:
+        stance = candidates[0]["item"]["stance"] if candidates else None
+    if stance not in STANCE_ORDER:
+        return []
+    return [
+        candidate
+        for candidate in candidates
+        if candidate["item"]["stance"] == stance
+    ][:limit]
 
 
 def print_progress(client):
@@ -434,6 +445,13 @@ def run_once(args):
         address = market["address"]
         question = str(market.get("question") or address)
         print(f"[{address}] {question}")
+        locked_stance = store.stance_for_market(address)
+        if locked_stance == "unknown":
+            print(
+                "  skipped: prior submissions have no consistent recorded "
+                "stance; refusing to risk submitting both sides"
+            )
+            continue
 
         try:
             entry = unwrap_response(client.get_entry_state(address)) or {}
@@ -485,7 +503,7 @@ def run_once(args):
             print(f"  skipped: research failed ({error})")
             continue
 
-        candidates = candidate_submissions(pack, market_cap)
+        candidates = candidate_submissions(pack, market_cap, locked_stance)
         if args.verify and candidates:
             candidates, rejected = verify_candidates(
                 candidates,
@@ -499,6 +517,19 @@ def run_once(args):
         if not candidates:
             print("  skipped: no dated, sourced fact passed verification")
             continue
+
+        market_stance = candidates[0]["item"]["stance"]
+        if args.submit:
+            locked_stance = store.lock_market_stance(address, market_stance)
+            if locked_stance != market_stance:
+                print(
+                    f"  skipped: market stance is locked to {locked_stance}; "
+                    f"refusing {market_stance} evidence"
+                )
+                continue
+            print(f"  market stance locked to {market_stance}")
+        else:
+            print(f"  dry-run stance selection: {market_stance}")
 
         for candidate in candidates:
             if submitted >= budget:
@@ -548,6 +579,7 @@ def run_once(args):
                 key,
                 counts_toward_limit=outcome["countsTowardLimit"],
                 evidence_key=candidate_key,
+                stance=candidate["item"]["stance"],
             )
             if outcome["countsTowardLimit"]:
                 submitted += 1

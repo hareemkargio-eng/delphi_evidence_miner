@@ -105,6 +105,10 @@ are also appended to `receipts.jsonl`, and the queued response in
 `.delphi.db` is replaced with the final one. Each market/fact hash is stored
 in `.delphi.db` before the next cycle, so a restart or later watch cycle skips
 an already-submitted fact even if the note wording changes slightly.
+The agent selects one evidence stance per market and persists that stance in
+`.delphi.db`; later runs skip evidence that would argue the other side. Markets
+with older local submissions whose stance was not recorded are skipped
+conservatively.
 
 Once `receipts.jsonl` has judged outcomes, the receipt-driven source scorer
 groups them by source host and ranks future results before the Groq analysis.
@@ -122,6 +126,8 @@ one bad day does not eliminate an otherwise useful source. Use
   authoritative.
 - Duplicate rejections return their slot; they are stored locally with
   `counts_toward_limit=0` and do not consume the per-market budget.
+- The agent locks to one evidence stance per market across runs; it does not
+  submit both supporting and contradicting evidence for the same market.
 - Evidence must be **dated**, include the **exact quote**, and name the source
   URL. Notes built by the agent and both dashboards do this. Blocked hosts such
   as X, Reddit, and major paywalls trigger a warning because the judge makes

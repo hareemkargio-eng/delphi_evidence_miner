@@ -110,12 +110,27 @@ class CandidateSubmissionTests(unittest.TestCase):
             ]
         }
 
-    def test_one_dated_fact_per_candidate_with_supporting_first(self):
+    def test_candidates_use_one_stance_per_market(self):
         candidates = candidate_submissions(self.pack(), 3)
-        self.assertEqual(len(candidates), 2)
+        self.assertEqual(len(candidates), 1)
         self.assertIn("stats.example", candidates[0]["links"][0])
         self.assertIn('Exact source text: "Annual inflation was 2.1 percent."', candidates[0]["note"])
-        self.assertEqual(candidates[1]["links"], ["https://example.org/later"])
+        self.assertEqual(candidates[0]["item"]["stance"], "supporting")
+
+    def test_candidates_follow_an_existing_market_stance(self):
+        candidates = candidate_submissions(
+            self.pack(),
+            3,
+            stance="contradicting",
+        )
+        self.assertEqual(len(candidates), 1)
+        self.assertEqual(candidates[0]["links"], ["https://example.org/later"])
+
+    def test_unknown_market_stance_blocks_candidate_submissions(self):
+        self.assertEqual(
+            candidate_submissions(self.pack(), 3, stance="unknown"),
+            [],
+        )
 
     def test_respects_the_slot_limit(self):
         self.assertEqual(len(candidate_submissions(self.pack(), 1)), 1)
